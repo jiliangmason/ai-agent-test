@@ -3,8 +3,9 @@ import type { TransformMessage } from '@ant-design/x-sdk';
 
 // 类型定义：自定义聊天系统的输入输出和消息结构
 interface CustomInput {
-  query: string;
-  role: 'user';
+  messages?: Array<{ role: string; content: string }>; // 完整消息历史
+  query?: string; // 向后兼容
+  role?: 'user';
   stream?: boolean;
 }
 
@@ -27,7 +28,9 @@ class CustomChatProvider<
   Output extends CustomOutput = CustomOutput,
 > extends AbstractChatProvider<ChatMessage, Input, Output> {
   /**
-   * 转换请求参数：将用户输入转换为标准格式
+   * 转换请求参数：将用户输入和历史消息转换为后端格式
+   * @param requestParams 用户当前请求
+   * @param options 请求配置，包含完整的消息历史
    */
   transformParams(
     requestParams: Partial<Input>,
@@ -37,9 +40,26 @@ class CustomChatProvider<
       throw new Error('requestParams must be an object');
     }
 
+    // 从 options.messages 获取完整的消息历史
+    const allMessages = (options as any).messages || [];
+
+    // 构建消息数组：历史消息 + 当前用户消息
+    const messages = allMessages.map((msg: any) => ({
+      role: msg.message?.role || 'user',
+      content: msg.message?.content || '',
+    }));
+
+    // 添加当前用户消息（如果不为空）
+    if (requestParams.query) {
+      messages.push({
+        role: 'user',
+        content: requestParams.query,
+      });
+    }
+
     return {
-      query: requestParams.query || '',
-      role: 'user',
+      messages,
+      query: requestParams.query, // 向后兼容
       stream: requestParams.stream ?? true,
     } as Input;
   }

@@ -1,7 +1,7 @@
 import express, { Request, Response } from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import { generateStream, generateText } from './agent.js';
+import { generateStream, generateText, Message } from './agent.js';
 
 // 加载环境变量
 dotenv.config();
@@ -14,6 +14,15 @@ app.use(cors());
 app.use(express.json());
 
 /**
+ * 请求体接口定义
+ */
+interface ChatRequest {
+  messages?: Message[]; // 完整的消息历史数组
+  query?: string; // 向后兼容：单个消息
+  message?: string; // 向后兼容：单个消息
+}
+
+/**
  * 健康检查端点
  */
 app.get('/health', (req: Request, res: Response) => {
@@ -22,15 +31,24 @@ app.get('/health', (req: Request, res: Response) => {
 
 /**
  * SSE对话端点
- * 支持流式传输对话响应
+ * 支持流式传输对话响应和多轮对话
  */
 app.post('/api/chat/stream', async (req: Request, res: Response) => {
-  // 支持两种请求格式：{ message: string } 或 { query: string, role: 'user' }
-  const { message, query } = req.body;
-  const userMessage = message || query;
+  const { messages, message, query } = req.body as ChatRequest;
 
-  if (!userMessage || typeof userMessage !== 'string') {
-    return res.status(400).json({ error: '请提供有效的消息内容' });
+  // 提取消息历史
+  let chatMessages: Message[];
+
+  if (messages && Array.isArray(messages)) {
+    // 使用完整的消息历史数组
+    chatMessages = messages;
+  } else {
+    // 向后兼容：将单个消息转换为数组格式
+    const userMessage = message || query;
+    if (!userMessage || typeof userMessage !== 'string') {
+      return res.status(400).json({ error: '请提供有效的消息内容' });
+    }
+    chatMessages = [{ role: 'user', content: userMessage }];
   }
 
   // 设置SSE响应头
@@ -41,7 +59,7 @@ app.post('/api/chat/stream', async (req: Request, res: Response) => {
 
   try {
     // 使用 DeepSeek API 生成流式响应
-    const stream = generateStream(userMessage);
+    const stream = generateStream(chatMessages);
 
     // 发送流式数据（标准SSE格式）
     for await (const chunk of stream) {
@@ -72,16 +90,25 @@ app.post('/api/chat/stream', async (req: Request, res: Response) => {
 
 /**
  * 普通对话端点（非流式）
+ * 支持多轮对话
  */
 app.post('/api/chat', async (req: Request, res: Response) => {
-  const { message } = req.body;
+  const { messages, message } = req.body as ChatRequest;
 
-  if (!message || typeof message !== 'string') {
-    return res.status(400).json({ error: '请提供有效的消息内容' });
+  // 提取消息历史
+  let chatMessages: Message[];
+
+  if (messages && Array.isArray(messages)) {
+    chatMessages = messages;
+  } else {
+    if (!message || typeof message !== 'string') {
+      return res.status(400).json({ error: '请提供有效的消息内容' });
+    }
+    chatMessages = [{ role: 'user', content: message }];
   }
 
   try {
-    const response = await generateText(message);
+    const response = await generateText(chatMessages);
     res.json({
       message: response,
       success: true,
@@ -102,4 +129,3 @@ app.listen(PORT, () => {
   console.log(`📡 SSE端点: http://localhost:${PORT}/api/chat/stream`);
   console.log(`💬 普通端点: http://localhost:${PORT}/api/chat`);
 });
-

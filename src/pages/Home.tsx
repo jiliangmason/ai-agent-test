@@ -1,34 +1,97 @@
 /* eslint-disable import/no-extraneous-dependencies */
 import type { BubbleListProps } from '@ant-design/x';
-import { Bubble, Sender } from '@ant-design/x';
+import { Bubble, Sender, Think } from '@ant-design/x';
+import { XMarkdown } from '@ant-design/x-markdown';
 import { useXChat, XRequest } from '@ant-design/x-sdk';
 import { Button, Flex } from 'antd';
 import React from 'react';
+import ChartComponent from '../components/ChartComponent';
 import CustomChatProvider, {
   type CustomMessage,
   type CustomInput,
   type CustomOutput,
 } from '../providers/CustomChatProvider';
 
+// 推理内容组件：使用 Think 组件展示 DeepSeek 的思考过程
+// eslint-disable-next-line react/require-default-props
+function ReasoningComponent(props: {
+  // eslint-disable-next-line react/require-default-props
+  children?: React.ReactNode;
+  // eslint-disable-next-line react/require-default-props
+  streamStatus?: string;
+}) {
+  const { children, streamStatus } = props;
+  const content =
+    typeof children === 'string' ? children : String(children || '');
+
+  const [title, setTitle] = React.useState('💭 思考中...');
+  const [loading, setLoading] = React.useState(true);
+  const [expanded, setExpanded] = React.useState(true);
+
+  React.useEffect(() => {
+    if (streamStatus === 'done') {
+      setTitle('💭 思考过程');
+      setLoading(false);
+      setExpanded(false); // 完成后自动折叠
+    }
+  }, [streamStatus]);
+
+  return (
+    <Think
+      title={title}
+      loading={loading}
+      expanded={expanded}
+      onClick={() => setExpanded(!expanded)}
+      style={{ marginBottom: 12 }}
+    >
+      {content}
+    </Think>
+  );
+}
+
 // 消息角色配置：定义不同角色消息的布局和样式
 const role: BubbleListProps['role'] = {
   assistant: {
     placement: 'start',
-    contentRender(content: CustomMessage) {
-      console.log('assistant content======>', content);
-      return content?.content;
+    contentRender(content: CustomMessage, info: any) {
+      console.log('assistant content======>', content, info);
+
+      const messageContent = content?.content || '';
+
+      // 判断是否正在流式加载
+      const isStreaming = info?.status === 'loading';
+
+      // 使用 XMarkdown 并注册自定义组件
+      return (
+        <XMarkdown
+          content={messageContent}
+          components={{
+            chart: ChartComponent,
+            reasoning: ReasoningComponent,
+          }}
+          paragraphTag="div"
+          streaming={{
+            hasNextChunk: isStreaming,
+            enableAnimation: true,
+            animationConfig: {
+              fadeDuration: 200,
+              easing: 'ease-in-out',
+            },
+          }}
+        />
+      );
     },
   },
   user: {
     placement: 'end',
     contentRender(content: CustomMessage) {
-      return content?.content;
+      return <XMarkdown content={content?.content || ''} />;
     },
   },
   system: {
     variant: 'borderless',
     contentRender(content: CustomMessage) {
-      return content?.content;
+      return <XMarkdown content={content?.content || ''} />;
     },
   },
 };
@@ -165,6 +228,7 @@ function App() {
           key: id,
           loading: status === 'loading',
           role: message.role,
+          status,
           content: message,
         }))}
       />
